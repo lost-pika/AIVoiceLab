@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useEffect } from "react";
@@ -35,54 +36,57 @@ const TEST_CARD = "4242 4242 4242 4242";
 const TEST_EXPIRY = "12 / 28";
 const TEST_CVV = "123";
 
-export function MockCheckoutModal({
-  isOpen,
+export function MockCheckoutModal(props: MockCheckoutModalProps) {
+  const { isOpen, pack } = props;
+
+  // Mount the checkout content only when the modal is open.
+  // This automatically resets the form state whenever it opens.
+  if (!isOpen || !pack) return null;
+
+  return <MockCheckoutModalContent {...props} pack={pack} />;
+}
+
+function MockCheckoutModalContent({
   onClose,
   pack,
   onSuccess,
-}: MockCheckoutModalProps) {
-  const [mounted, setMounted] = useState(false);
+}: MockCheckoutModalProps & {
+  pack: NonNullable<MockCheckoutModalProps["pack"]>;
+}) {
   const [step, setStep] = useState<CheckoutStep>("form");
   const [cardNumber, setCardNumber] = useState(TEST_CARD);
   const [expiry, setExpiry] = useState(TEST_EXPIRY);
   const [cvv, setCvv] = useState(TEST_CVV);
   const [name, setName] = useState("");
-  const [processingMsg, setProcessingMsg] = useState("Initiating secure session…");
+  const [processingMsg, setProcessingMsg] = useState(
+    "Initiating secure session…"
+  );
+
   const router = useRouter();
 
+  // Lock body scrolling while the modal is mounted.
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    document.body.style.overflow = "hidden";
 
-  useEffect(() => {
-    if (isOpen) {
-      setStep("form");
-      setCardNumber(TEST_CARD);
-      setExpiry(TEST_EXPIRY);
-      setCvv(TEST_CVV);
-      setName("");
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
     return () => {
       document.body.style.overflow = "";
     };
-  }, [isOpen]);
+  }, []);
 
+  // Allow closing with Escape, except while processing.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && step !== "processing") {
         onClose();
       }
     };
-    if (isOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-    }
+
+    window.addEventListener("keydown", handleKeyDown);
+
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, step, onClose]);
+  }, [step, onClose]);
 
   const formatCardNumber = (val: string) => {
     const digits = val.replace(/\D/g, "").slice(0, 16);
@@ -91,12 +95,15 @@ export function MockCheckoutModal({
 
   const formatExpiry = (val: string) => {
     const digits = val.replace(/\D/g, "").slice(0, 4);
-    if (digits.length >= 2) return digits.slice(0, 2) + " / " + digits.slice(2);
+
+    if (digits.length >= 2) {
+      return digits.slice(0, 2) + " / " + digits.slice(2);
+    }
+
     return digits;
   };
 
   const handlePay = async () => {
-    if (!pack) return;
     setStep("processing");
 
     const messages = [
@@ -109,11 +116,15 @@ export function MockCheckoutModal({
     ];
 
     for (let i = 0; i < messages.length; i++) {
-      await new Promise((r) => setTimeout(r, 500 + Math.random() * 300));
+      await new Promise((resolve) =>
+        setTimeout(resolve, 500 + Math.random() * 300)
+      );
+
       setProcessingMsg(messages[i]!);
     }
 
     const res = await addCreditsAction(pack.amount);
+
     if (!res.success) {
       toast.error(res.error ?? "Payment failed. Please try again.");
       setStep("form");
@@ -123,7 +134,12 @@ export function MockCheckoutModal({
     setStep("success");
 
     if (res.credits !== undefined) {
-      window.dispatchEvent(new CustomEvent("credits-updated", { detail: res.credits }));
+      window.dispatchEvent(
+        new CustomEvent("credits-updated", {
+          detail: res.credits,
+        })
+      );
+
       onSuccess?.(res.credits);
     }
 
@@ -132,15 +148,16 @@ export function MockCheckoutModal({
 
   const handleDone = () => {
     onClose();
-    toast.success(`Payment successful! +${pack?.amount} credits added.`);
+    toast.success(`Payment successful! +${pack.amount} credits added.`);
   };
-
-  if (!isOpen || !pack || !mounted) return null;
 
   return createPortal(
     <div
       className="fixed inset-0 z-[9999] flex items-center justify-center p-4 overflow-y-auto"
-      style={{ backgroundColor: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)" }}
+      style={{
+        backgroundColor: "rgba(0,0,0,0.8)",
+        backdropFilter: "blur(8px)",
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget && step !== "processing") {
           onClose();
@@ -149,7 +166,9 @@ export function MockCheckoutModal({
     >
       <div
         className="relative my-auto w-full max-w-[420px] overflow-hidden rounded-2xl shadow-2xl border border-white/10"
-        style={{ background: "linear-gradient(135deg, #0f1117 0%, #1a1d2e 100%)" }}
+        style={{
+          background: "linear-gradient(135deg, #0f1117 0%, #1a1d2e 100%)",
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Demo badge */}
@@ -181,13 +200,24 @@ export function MockCheckoutModal({
                   <div className="h-6 w-6 rounded-full bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center">
                     <Zap className="h-3.5 w-3.5 text-white" />
                   </div>
-                  <span className="text-xs font-semibold text-white/60">AI Voice Studio</span>
+                  <span className="text-xs font-semibold text-white/60">
+                    AI Voice Studio
+                  </span>
                 </div>
-                <h2 className="text-lg font-bold text-white">{pack.title}</h2>
-                <p className="text-xs text-white/50 mt-0.5">{pack.desc}</p>
+
+                <h2 className="text-lg font-bold text-white">
+                  {pack.title}
+                </h2>
+
+                <p className="text-xs text-white/50 mt-0.5">
+                  {pack.desc}
+                </p>
               </div>
+
               <div className="text-right shrink-0">
-                <div className="text-2xl font-black text-white">{pack.price}</div>
+                <div className="text-2xl font-black text-white">
+                  {pack.price}
+                </div>
                 <div className="text-[10px] text-white/40">One-time</div>
               </div>
             </div>
@@ -195,13 +225,17 @@ export function MockCheckoutModal({
             {/* Order summary */}
             <div className="rounded-xl border border-white/8 bg-white/4 p-3 mb-4">
               <div className="flex justify-between text-xs text-white/60">
-                <span>{pack.title} — {pack.amount} Credits</span>
+                <span>
+                  {pack.title} — {pack.amount} Credits
+                </span>
                 <span>{pack.price}</span>
               </div>
+
               <div className="flex justify-between text-xs text-white/30 mt-1">
                 <span>Taxes</span>
                 <span>—</span>
               </div>
+
               <div className="flex justify-between text-sm font-bold text-white border-t border-white/10 mt-2 pt-2">
                 <span>Total</span>
                 <span>{pack.price}</span>
@@ -212,7 +246,8 @@ export function MockCheckoutModal({
             <div className="flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/8 px-3 py-2 mb-4">
               <Info className="h-3.5 w-3.5 text-amber-400 shrink-0" />
               <p className="text-[10px] text-amber-300">
-                Test card pre-filled. Click <strong>Pay now</strong> to demo the full payment flow.
+                Test card pre-filled. Click <strong>Pay now</strong> to demo
+                the full payment flow.
               </p>
             </div>
 
@@ -222,15 +257,19 @@ export function MockCheckoutModal({
                 <label className="block text-[10px] font-semibold text-white/50 uppercase tracking-wider mb-1.5">
                   Card Number
                 </label>
+
                 <div className="relative">
                   <input
                     type="text"
                     value={cardNumber}
-                    onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
+                    onChange={(e) =>
+                      setCardNumber(formatCardNumber(e.target.value))
+                    }
                     maxLength={19}
                     className="w-full rounded-lg border border-white/12 bg-white/6 px-3 py-2.5 text-sm font-mono text-white placeholder-white/25 focus:border-cyan-500/60 focus:outline-none focus:ring-1 focus:ring-cyan-500/30 transition"
                     placeholder="1234 5678 9012 3456"
                   />
+
                   <CreditCard className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/25" />
                 </div>
               </div>
@@ -240,6 +279,7 @@ export function MockCheckoutModal({
                   <label className="block text-[10px] font-semibold text-white/50 uppercase tracking-wider mb-1.5">
                     Expiry
                   </label>
+
                   <input
                     type="text"
                     value={expiry}
@@ -249,14 +289,18 @@ export function MockCheckoutModal({
                     placeholder="MM / YY"
                   />
                 </div>
+
                 <div>
                   <label className="block text-[10px] font-semibold text-white/50 uppercase tracking-wider mb-1.5">
                     CVV
                   </label>
+
                   <input
                     type="text"
                     value={cvv}
-                    onChange={(e) => setCvv(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                    onChange={(e) =>
+                      setCvv(e.target.value.replace(/\D/g, "").slice(0, 4))
+                    }
                     maxLength={4}
                     className="w-full rounded-lg border border-white/12 bg-white/6 px-3 py-2.5 text-sm font-mono text-white placeholder-white/25 focus:border-cyan-500/60 focus:outline-none focus:ring-1 focus:ring-cyan-500/30 transition"
                     placeholder="123"
@@ -268,6 +312,7 @@ export function MockCheckoutModal({
                 <label className="block text-[10px] font-semibold text-white/50 uppercase tracking-wider mb-1.5">
                   Cardholder Name
                 </label>
+
                 <input
                   type="text"
                   value={name}
@@ -303,17 +348,26 @@ export function MockCheckoutModal({
                 <Loader2 className="h-6 w-6 text-cyan-400 animate-spin" />
               </div>
             </div>
+
             <div className="text-center">
-              <p className="text-sm font-semibold text-white mb-1">Processing payment…</p>
-              <p className="text-xs text-white/40 transition-all duration-300">{processingMsg}</p>
+              <p className="text-sm font-semibold text-white mb-1">
+                Processing payment…
+              </p>
+              <p className="text-xs text-white/40 transition-all duration-300">
+                {processingMsg}
+              </p>
             </div>
+
             <div className="w-48 h-1 rounded-full bg-white/10 overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-cyan-500 to-indigo-500 rounded-full"
                 style={{ animation: "growWidth 3s ease-in-out forwards" }}
               />
             </div>
-            <p className="text-[10px] text-white/25">Do not close this window</p>
+
+            <p className="text-[10px] text-white/25">
+              Do not close this window
+            </p>
           </div>
         )}
 
@@ -328,9 +382,15 @@ export function MockCheckoutModal({
             </div>
 
             <div className="text-center">
-              <h3 className="text-xl font-black text-white mb-1">Payment Successful!</h3>
+              <h3 className="text-xl font-black text-white mb-1">
+                Payment Successful!
+              </h3>
+
               <p className="text-sm text-white/50">
-                <span className="font-bold text-emerald-400">+{pack.amount} credits</span> added to your account
+                <span className="font-bold text-emerald-400">
+                  +{pack.amount} credits
+                </span>{" "}
+                added to your account
               </p>
             </div>
 
@@ -339,17 +399,24 @@ export function MockCheckoutModal({
                 <span>Package</span>
                 <span className="text-white font-medium">{pack.title}</span>
               </div>
+
               <div className="flex justify-between text-white/50">
                 <span>Credits Added</span>
-                <span className="text-emerald-400 font-bold">+{pack.amount}</span>
+                <span className="text-emerald-400 font-bold">
+                  +{pack.amount}
+                </span>
               </div>
+
               <div className="flex justify-between text-white/50">
                 <span>Amount Charged</span>
                 <span className="text-white font-medium">{pack.price}</span>
               </div>
+
               <div className="flex justify-between text-white/50 border-t border-white/8 pt-2 mt-1">
                 <span>Status</span>
-                <span className="text-emerald-400 font-bold">✓ Approved</span>
+                <span className="text-emerald-400 font-bold">
+                  ✓ Approved
+                </span>
               </div>
             </div>
 
@@ -360,7 +427,9 @@ export function MockCheckoutModal({
               Continue to Studio →
             </button>
 
-            <p className="text-[10px] text-white/25">A receipt has been sent to your email</p>
+            <p className="text-[10px] text-white/25">
+              A receipt has been sent to your email
+            </p>
           </div>
         )}
       </div>

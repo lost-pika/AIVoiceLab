@@ -1,3 +1,4 @@
+
 "use client";
 
 import { Loader2 } from "lucide-react";
@@ -9,10 +10,7 @@ export default function CustomerPortalRedirect() {
   const portalEnabled = process.env.NEXT_PUBLIC_POLAR_ENABLED === "true";
 
   useEffect(() => {
-    if (!portalEnabled) {
-      setError("Customer portal is not enabled in this deployment.");
-      return;
-    }
+    if (!portalEnabled) return;
 
     void createCustomerPortalSession().catch((err) => {
       console.error("Customer portal redirect failed:", err);
@@ -22,11 +20,17 @@ export default function CustomerPortalRedirect() {
     });
   }, [portalEnabled]);
 
-  if (error) {
+  const displayError = !portalEnabled
+    ? "Customer portal is not enabled in this deployment."
+    : error;
+
+  if (displayError) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
         <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center max-w-sm">
-          <p className="text-base font-semibold text-destructive">{error}</p>
+          <p className="text-base font-semibold text-destructive">
+            {displayError}
+          </p>
           <p className="mt-2 text-sm text-muted-foreground">
             Verify that{" "}
             <span className="font-medium">NEXT_PUBLIC_POLAR_ENABLED</span> is
