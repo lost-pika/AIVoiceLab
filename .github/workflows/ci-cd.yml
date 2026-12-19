@@ -1,12 +1,16 @@
-name: AIVoiceLab CI
+
+name: AIVoiceLab CI/CD
 
 on:
   push:
     branches:
       - devops/docker-setup
+
   pull_request:
     branches:
       - devops/docker-setup
+
+  workflow_dispatch:
 
 jobs:
   ci:
@@ -34,3 +38,136 @@ jobs:
 
       - name: Build Docker image
         run: docker build -f frontend/Dockerfile -t aivoicelab-web:ci .
+
+  publish:
+    name: Publish Docker Image to GHCR
+    needs: ci
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/lost-pika/aivoicelab-web
+          tags: |
+            type=sha,format=long
+            type=raw,value=latest
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: frontend/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  deploy:
+    name: Deploy to AWS EC2 through SSM
+    needs: publish
+    if: >-
+      github.event_name != 'pull_request' &&
+      vars.ENABLE_EC2_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
+
+      - name: Deploy image to EC2 using SSM
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          IMAGE_TAG: sha-${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          COMMANDS=$(jq -n --arg sha "$IMAGE_TAG" '{
+            commands: [
+              "set -e",
+              "sudo -u ec2-user git -C /home/ec2-user/aivoicelab fetch origin devops/docker-setup",
+              "sudo -u ec2-user git -C /home/ec2-user/aivoicelab reset --hard origin/devops/docker-setup",
+              "cd /home/ec2-user/aivoicelab",
+              "sudo env IMAGE_TAG=\($sha) docker compose pull web",
+              "sudo env IMAGE_TAG=\($sha) docker compose up -d --no-build --remove-orphans",
+              "sudo env IMAGE_TAG=\($sha) docker compose ps"
+            ]
+          }')
+
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "Deploy AIVoiceLab image ${IMAGE_TAG}" \
+            --parameters "$COMMANDS" \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "SSM Command ID: $COMMAND_ID"
+
+          for attempt in $(seq 1 60); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$INSTANCE_ID" \
+              --query "Status" \
+              --output text 2>/dev/null || true)
+
+            echo "Deployment status: ${STATUS:-Pending}"
+
+            case "$STATUS" in
+              Success)
+                break
+                ;;
+              Failed|Cancelled|TimedOut|Cancelling)
+                echo "Deployment failed. Fetching command output..."
+                aws ssm get-command-invocation \
+                  --command-id "$COMMAND_ID" \
+                  --instance-id "$INSTANCE_ID" \
+                  --output json
+                exit 1
+                ;;
+            esac
+
+            if [ "$attempt" -eq 60 ]; then
+              echo "Deployment did not finish within the polling window."
+              aws ssm get-command-invocation \
+                --command-id "$COMMAND_ID" \
+                --instance-id "$INSTANCE_ID" \
+                --output json || true
+              exit 1
+            fi
+
+            sleep 5
+          done
+
+          aws ssm get-command-invocation \
+            --command-id "$COMMAND_ID" \
+            --instance-id "$INSTANCE_ID" \
+            --output json

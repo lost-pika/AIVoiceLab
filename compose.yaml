@@ -1,9 +1,8 @@
+
 services:
   web:
-    build:
-      context: .
-      dockerfile: frontend/Dockerfile
-    image: aivoicelab-web:local
+    image: ghcr.io/lost-pika/aivoicelab-web:${IMAGE_TAG:-latest}
+    pull_policy: always
     restart: unless-stopped
     init: true
     env_file:
