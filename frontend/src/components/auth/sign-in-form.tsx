@@ -4,11 +4,13 @@ import React, { useState, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signInAction } from "~/actions/auth";
+import { useAuth } from "~/lib/auth-client";
 import { Loader2, Eye, EyeOff, AlertCircle, Mail, Lock, ArrowRight } from "lucide-react";
 import { Button } from "~/components/ui/button";
 
 function SignInFormContent() {
   const router = useRouter();
+  const { refreshSession } = useAuth();
   const searchParams = useSearchParams();
   const callbackUrl = searchParams.get("callbackUrl") ?? "/dashboard";
 
@@ -45,6 +47,7 @@ function SignInFormContent() {
         return;
       }
 
+      await refreshSession();
       router.push(callbackUrl);
       router.refresh();
     } catch (err) {

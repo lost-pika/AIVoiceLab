@@ -4,11 +4,13 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signUpAction } from "~/actions/auth";
+import { useAuth } from "~/lib/auth-client";
 import { Loader2, Eye, EyeOff, AlertCircle, Mail, Lock, User, ArrowRight, Coins } from "lucide-react";
 import { Button } from "~/components/ui/button";
 
 export function SignUpForm() {
   const router = useRouter();
+  const { refreshSession } = useAuth();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -49,6 +51,7 @@ export function SignUpForm() {
         return;
       }
 
+      await refreshSession();
       router.push("/dashboard");
       router.refresh();
     } catch (err) {
